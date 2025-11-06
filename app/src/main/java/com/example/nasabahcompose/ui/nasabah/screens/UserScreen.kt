@@ -27,32 +27,18 @@ import androidx.navigation.compose.rememberNavController
 import com.example.nasabahcompose.R
 import com.example.nasabahcompose.ui.nasabah.components.commons.CommonScreenHeader
 import com.example.nasabahcompose.ui.nasabah.components.commons.MyNavbarBar
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.FirebaseDatabase
+import com.example.nasabahcompose.utils.AuthManager
 
 @Composable
 fun UserScreen(username: String, navController: NavController) {
     val context = LocalContext.current
-    val auth = FirebaseAuth.getInstance()
-    val uid = auth.currentUser?.uid
-    var firebaseUsername by remember { mutableStateOf(username) }
 
-    LaunchedEffect(uid) {
-        uid?.let {
-            val ref = FirebaseDatabase.getInstance().getReference("user").child(it)
-            ref.child("username").get().addOnSuccessListener { snapshot ->
-                val fetched = snapshot.getValue(String::class.java)
-                if (!fetched.isNullOrEmpty()) {
-                    firebaseUsername = fetched
-                }
-            }.addOnFailureListener {
-                Toast.makeText(context, "Gagal memuat data profil", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
+    // Ambil username dari AuthManager (SharedPreferences)
+    val displayUsername = remember { AuthManager.getUsername(context) }
+    val userRole = remember { AuthManager.getRole(context) }
 
     Scaffold(
-        bottomBar = { MyNavbarBar(navController = navController, username = firebaseUsername) },
+        bottomBar = { MyNavbarBar(navController = navController, username = displayUsername) },
         containerColor = Color(0xFFF4F2F2)
     ) { paddingValues ->
         Column(
@@ -107,7 +93,7 @@ fun UserScreen(username: String, navController: NavController) {
 
                         Column {
                             Text(
-                                text = firebaseUsername,
+                                text = displayUsername,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 16.sp,
                                 color = Color.Black
@@ -122,7 +108,7 @@ fun UserScreen(username: String, navController: NavController) {
                         shadowElevation = 0.dp
                     ) {
                         Text(
-                            text = "Nasabah",
+                            text = if (userRole == "admin") "Admin" else "Nasabah",
                             color = Color(0xFF1A4AC3),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -154,9 +140,12 @@ fun UserScreen(username: String, navController: NavController) {
                 icon = R.drawable.ic_out,
                 title = "Keluar",
                 onClick = {
-                    FirebaseAuth.getInstance().signOut()
-                    navController.navigate("login") {
-                        popUpTo("user") { inclusive = true }
+                    // Logout menggunakan AuthManager
+                    AuthManager.logout(context) {
+                        Toast.makeText(context, "Berhasil keluar", Toast.LENGTH_SHORT).show()
+                        navController.navigate("login") {
+                            popUpTo(0) { inclusive = true }
+                        }
                     }
                 }
             )

@@ -1,6 +1,7 @@
 package com.example.nasabahcompose.activities.dashboard
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -20,21 +20,9 @@ import com.example.nasabahcompose.R
 import com.example.nasabahcompose.data.PickupDetail
 import com.example.nasabahcompose.data.Trash
 import com.example.nasabahcompose.ui.admin.components.AdminBottomNavigation
-import com.example.nasabahcompose.ui.admin.screens.AdminAddScreen
-import com.example.nasabahcompose.ui.admin.screens.AdminEditInformationScreen
-import com.example.nasabahcompose.ui.admin.screens.AdminEditPasswordScreen
-import com.example.nasabahcompose.ui.admin.screens.AdminEditProfileScreen
-import com.example.nasabahcompose.ui.admin.screens.AdminGatheringScreen
-import com.example.nasabahcompose.ui.admin.screens.AdminHomeScreen
-import com.example.nasabahcompose.ui.admin.screens.AdminPickUpScreen
-import com.example.nasabahcompose.ui.admin.screens.AdminPrivacyPolicyScreen
-import com.example.nasabahcompose.ui.admin.screens.AdminUserScreen
-import com.example.nasabahcompose.ui.admin.screens.AdminWithdrawalScreen
+import com.example.nasabahcompose.ui.admin.screens.*
 import com.example.nasabahcompose.ui.auth.LoginScreen
-import com.example.nasabahcompose.ui.nasabah.screens.HelpScreen
-import com.example.nasabahcompose.ui.nasabah.screens.HistoryScreen
-import com.example.nasabahcompose.ui.nasabah.screens.HomeScreen
-import com.example.nasabahcompose.ui.nasabah.screens.UserScreen
+import com.example.nasabahcompose.ui.nasabah.screens.*
 import com.example.nasabahcompose.ui.nasabah.screens.deposit.RincianLaporanScreen
 import com.example.nasabahcompose.ui.nasabah.screens.deposit.SetoranListScreen
 import com.example.nasabahcompose.ui.nasabah.screens.loc.LocationScreen
@@ -46,6 +34,8 @@ import com.example.nasabahcompose.ui.nasabah.screens.point.PencairanDanaScreen
 import com.example.nasabahcompose.ui.nasabah.screens.policy.PrivacyPolicyScreen
 import com.example.nasabahcompose.ui.nasabah.screens.trash.TrashPriceScreen
 import com.example.nasabahcompose.utils.AuthManager
+
+private const val TAG = "MainActivity"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,7 +49,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val systemUiController = com.google.accompanist.systemuicontroller.rememberSystemUiController()
-            val darkIcons = true // ikon jadi gelap karena background putih
+            val darkIcons = true
 
             SideEffect {
                 systemUiController.setStatusBarColor(
@@ -73,30 +63,29 @@ class MainActivity : ComponentActivity() {
             }
 
             val navController = rememberNavController()
-            var username by rememberSaveable { mutableStateOf("") }
-            var userRole by rememberSaveable { mutableStateOf("") }
-            var isCheckingAuth by remember { mutableStateOf(true) }
-            var startDestination by remember { mutableStateOf("login") }
 
-            // Check if user is already logged in
+            // State untuk auth check
+            var isCheckingAuth by remember { mutableStateOf(true) }
+            var isLoggedIn by remember { mutableStateOf(false) }
+            var username by remember { mutableStateOf("") }
+            var userRole by remember { mutableStateOf("") }
+
+            // Check auth saat pertama kali
             LaunchedEffect(Unit) {
                 AuthManager.checkUserAuth(
                     context = this@MainActivity,
-                    onResult = { isLoggedIn, savedUsername, savedRole ->
-                        if (isLoggedIn) {
-                            username = savedUsername
-                            userRole = savedRole
-                            startDestination = if (savedRole == "admin") "admin_home" else "home"
-                        } else {
-                            startDestination = "login"
-                        }
+                    onResult = { loggedIn, savedUsername, savedRole ->
+                        isLoggedIn = loggedIn
+                        username = savedUsername
+                        userRole = savedRole
                         isCheckingAuth = false
+
+                        Log.d(TAG, "Auth check completed - logged in: $loggedIn, user: $savedUsername, role: $savedRole")
                     }
                 )
             }
 
             if (isCheckingAuth) {
-                // Show loading while checking auth
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -104,29 +93,48 @@ class MainActivity : ComponentActivity() {
                     CircularProgressIndicator(color = Color(0xFF0B1D51))
                 }
             } else {
-                NavHost(navController = navController, startDestination = startDestination) {
-                    // Login Screen
+                // Selalu start dari login jika belum login, atau dari home/admin_home jika sudah login
+                val startDest = when {
+                    !isLoggedIn -> "login"
+                    userRole == "admin" -> "admin_home"
+                    else -> "home"
+                }
+
+                Log.d(TAG, "Starting navigation with destination: $startDest")
+
+                NavHost(
+                    navController = navController,
+                    startDestination = startDest
+                ) {
+                    // ============ LOGIN SCREEN ============
                     composable("login") {
                         LoginScreen(onLoginSuccess = { userData ->
+                            Log.d(TAG, "Login success callback - username: ${userData.username}, role: ${userData.role}")
+
+                            // Update state PERTAMA
                             username = userData.username
                             userRole = userData.role
+                            isLoggedIn = true
 
                             // Save login state
                             AuthManager.saveLoginState(
                                 this@MainActivity,
                                 userData.username,
-                                userRole
+                                userData.role
                             )
 
-                            // Navigate based on role
-                            if (userRole == "admin") {
-                                navController.navigate("admin_home") {
-                                    popUpTo("login") { inclusive = true }
+                            // Navigate LANGSUNG dengan informasi role yang sudah pasti
+                            val destination = if (userData.role == "admin") "admin_home" else "home"
+                            Log.d(TAG, "Navigating to: $destination")
+
+                            // Navigate dengan strategy yang benar
+                            navController.navigate(destination) {
+                                // Hapus semua back stack sampai login (tidak inclusive)
+                                // Lalu replace login dengan destination baru
+                                popUpTo("login") {
+                                    inclusive = true  // Hapus login dari back stack
                                 }
-                            } else {
-                                navController.navigate("home") {
-                                    popUpTo("login") { inclusive = true }
-                                }
+                                launchSingleTop = true
                             }
                         })
                     }
@@ -162,6 +170,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+
                     composable("admin_edit_information") {
                         Scaffold { paddingValues ->
                             Box(modifier = Modifier.padding(paddingValues)) {
@@ -172,6 +181,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+
                     composable("admin_pickup") {
                         Scaffold { paddingValues ->
                             Box(modifier = Modifier.padding(paddingValues)) {
@@ -182,6 +192,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+
                     composable("admin_gathering") {
                         Scaffold { paddingValues ->
                             Box(modifier = Modifier.padding(paddingValues)) {
@@ -220,10 +231,14 @@ class MainActivity : ComponentActivity() {
                                     username = username,
                                     navController = navController,
                                     onLogout = {
-                                        // Clear login state and navigate to login
                                         AuthManager.logout(this@MainActivity)
+                                        isLoggedIn = false
+                                        username = ""
+                                        userRole = ""
+
                                         navController.navigate("login") {
                                             popUpTo(0) { inclusive = true }
+                                            launchSingleTop = true
                                         }
                                     }
                                 )
@@ -284,7 +299,6 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Home features
                     composable("trash_price") {
                         TrashPriceScreen(
                             navController = navController,
@@ -292,7 +306,6 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Delivery / Pickup
                     composable("delivery") {
                         DeliveryScreen(navController = navController)
                     }
@@ -301,7 +314,6 @@ class MainActivity : ComponentActivity() {
                         PickUpScreen(navController = navController)
                     }
 
-                    // Slip setoran list
                     composable("slip_setoran") {
                         SetoranListScreen(navController = navController)
                     }
@@ -310,7 +322,6 @@ class MainActivity : ComponentActivity() {
                         PencairanDanaScreen(navController = navController)
                     }
 
-                    // Location & Policy
                     composable("location") {
                         LocationScreen(username = username, navController = navController)
                     }
@@ -319,7 +330,6 @@ class MainActivity : ComponentActivity() {
                         PrivacyPolicyScreen(username = username, navController = navController)
                     }
 
-                    // Detail Setoran
                     composable(
                         route = "detailSetoran/{setoranId}",
                         arguments = listOf(navArgument("setoranId") { type = NavType.StringType })
@@ -339,8 +349,7 @@ class MainActivity : ComponentActivity() {
                         )
                     ) { backStackEntry ->
                         val encoded = backStackEntry.arguments?.getString("dataJson") ?: ""
-                        val addressEncoded =
-                            backStackEntry.arguments?.getString("userAddress") ?: ""
+                        val addressEncoded = backStackEntry.arguments?.getString("userAddress") ?: ""
 
                         val decoded = java.net.URLDecoder.decode(
                             encoded,
@@ -351,8 +360,7 @@ class MainActivity : ComponentActivity() {
                             java.nio.charset.StandardCharsets.UTF_8.toString()
                         )
 
-                        val pickupDetail =
-                            com.google.gson.Gson().fromJson(decoded, PickupDetail::class.java)
+                        val pickupDetail = com.google.gson.Gson().fromJson(decoded, PickupDetail::class.java)
 
                         PenjemputanScreen(
                             navController = navController,
