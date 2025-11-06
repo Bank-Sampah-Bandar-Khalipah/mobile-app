@@ -1,8 +1,10 @@
 package com.example.nasabahcompose.utils
 
 import android.content.Context
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.FirebaseDatabase
+import com.example.nasabahcompose.network.ApiService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object AuthManager {
 
@@ -20,16 +22,26 @@ object AuthManager {
     }
 
     /**
-     * Clear login state and sign out from Firebase
+     * Clear login state and sign out from API
      */
-    fun logout(context: Context) {
-        val sharedPref = context.getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        with(sharedPref.edit()) {
-            clear()
-            apply()
+    fun logout(context: Context, onComplete: (() -> Unit)? = null) {
+        // Call API signout in background
+        CoroutineScope(Dispatchers.Main).launch {
+            try {
+                ApiService.signOut(context)
+            } catch (e: Exception) {
+                // Ignore error, still proceed with local logout
+            }
+
+            // Clear local data
+            val sharedPref = context.getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+            with(sharedPref.edit()) {
+                clear()
+                apply()
+            }
+
+            onComplete?.invoke()
         }
-        // Sign out from Firebase
-        FirebaseAuth.getInstance().signOut()
     }
 
     /**
@@ -57,55 +69,29 @@ object AuthManager {
     }
 
     /**
+     * Get saved token
+     */
+    fun getToken(context: Context): String {
+        val sharedPref = context.getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+        return sharedPref.getString("token", "") ?: ""
+    }
+
+    /**
      * Check user authentication status on app start
      */
     fun checkUserAuth(
         context: Context,
         onResult: (Boolean, String, String) -> Unit
     ) {
-        val currentUser = FirebaseAuth.getInstance().currentUser
         val sharedPref = context.getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+        val isLoggedIn = sharedPref.getBoolean("isLoggedIn", false)
+        val username = sharedPref.getString("username", "") ?: ""
+        val role = sharedPref.getString("role", "user") ?: "user"
 
-        if (currentUser != null) {
-            // User is logged in Firebase, fetch data from Realtime Database
-            val uid = currentUser.uid
-            val userRef = FirebaseDatabase.getInstance()
-                .getReference("user")
-                .child(uid)
-
-            userRef.get()
-                .addOnSuccessListener { snapshot ->
-                    val username = snapshot.child("username").getValue(String::class.java) ?: "User"
-                    val role = snapshot.child("role").getValue(String::class.java) ?: "user"
-
-                    // Save to SharedPreferences
-                    saveLoginState(context, username, role)
-
-                    onResult(true, username, role)
-                }
-                .addOnFailureListener {
-                    // If failed to fetch from Firebase, use SharedPreferences
-                    val isLoggedIn = sharedPref.getBoolean("isLoggedIn", false)
-                    val username = sharedPref.getString("username", "") ?: ""
-                    val role = sharedPref.getString("role", "user") ?: "user"
-
-                    if (isLoggedIn && username.isNotEmpty()) {
-                        onResult(true, username, role)
-                    } else {
-                        onResult(false, "", "")
-                    }
-                }
+        if (isLoggedIn && username.isNotEmpty()) {
+            onResult(true, username, role)
         } else {
-            // No Firebase user, check SharedPreferences
-            val isLoggedIn = sharedPref.getBoolean("isLoggedIn", false)
-            val username = sharedPref.getString("username", "") ?: ""
-            val role = sharedPref.getString("role", "user") ?: "user"
-
-            if (isLoggedIn && username.isNotEmpty()) {
-                onResult(true, username, role)
-            } else {
-                onResult(false, "", "")
-            }
+            onResult(false, "", "")
         }
     }
 }

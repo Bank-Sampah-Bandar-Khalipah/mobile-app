@@ -26,20 +26,19 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.database.*
+import com.example.nasabahcompose.data.UserData
+import com.example.nasabahcompose.network.ApiService
+import kotlinx.coroutines.launch
+import android.util.Log
 
-data class UserData(
-    val username: String = "",
-    val role: String = ""
-)
+private const val TAG = "LoginScreen"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoginScreen(
     onLoginSuccess: (UserData) -> Unit
 ) {
-    var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isPasswordVisible by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
@@ -47,6 +46,7 @@ fun LoginScreen(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val passwordFocusRequester = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
 
     BoxWithConstraints(
         modifier = Modifier
@@ -91,15 +91,16 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(if (isSmallScreen) 16.dp else 24.dp))
 
+            // Username field
             OutlinedTextField(
-                value = email,
-                onValueChange = { email = it },
-                label = { Text("Email", fontSize = if (isSmallScreen) 14.sp else 16.sp) },
+                value = username,
+                onValueChange = { username = it },
+                label = { Text("Username", fontSize = if (isSmallScreen) 14.sp else 16.sp) },
                 shape = RoundedCornerShape(10.dp),
                 singleLine = true,
                 enabled = !isLoading,
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Email,
+                    keyboardType = KeyboardType.Text,
                     imeAction = ImeAction.Next
                 ),
                 keyboardActions = KeyboardActions(
@@ -156,8 +157,10 @@ fun LoginScreen(
                 keyboardActions = KeyboardActions(
                     onDone = {
                         focusManager.clearFocus()
-                        if (email.isNotBlank() && password.isNotBlank() && !isLoading) {
-                            performLogin(email, password, context, onLoginSuccess) { isLoading = it }
+                        if (username.isNotBlank() && password.isNotBlank() && !isLoading) {
+                            scope.launch {
+                                performLogin(username, password, context, onLoginSuccess) { isLoading = it }
+                            }
                         }
                     }
                 ),
@@ -184,17 +187,19 @@ fun LoginScreen(
             Button(
                 onClick = {
                     focusManager.clearFocus()
-                    if (email.isNotBlank() && password.isNotBlank()) {
-                        performLogin(email, password, context, onLoginSuccess) { isLoading = it }
+                    if (username.isNotBlank() && password.isNotBlank()) {
+                        scope.launch {
+                            performLogin(username, password, context, onLoginSuccess) { isLoading = it }
+                        }
                     } else {
                         Toast.makeText(
                             context,
-                            "Email dan Password tidak boleh kosong",
+                            "Username dan Password tidak boleh kosong",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
                 },
-                enabled = !isLoading && email.isNotBlank() && password.isNotBlank(),
+                enabled = !isLoading && username.isNotBlank() && password.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color(0xFF0B1D51),
                     contentColor = Color.White,
@@ -223,8 +228,8 @@ fun LoginScreen(
     }
 }
 
-private fun performLogin(
-    email: String,
+private suspend fun performLogin(
+    username: String,
     password: String,
     context: android.content.Context,
     onLoginSuccess: (UserData) -> Unit,
@@ -232,53 +237,101 @@ private fun performLogin(
 ) {
     setLoading(true)
 
-    FirebaseAuth.getInstance().signInWithEmailAndPassword(email, password)
-        .addOnCompleteListener { task ->
-            if (task.isSuccessful) {
-                val uid = FirebaseAuth.getInstance().currentUser?.uid
-                if (uid != null) {
-                    val userRef = FirebaseDatabase.getInstance()
-                        .getReference("user")
-                        .child(uid)
+    try {
+        val result = ApiService.signIn(username, password)
 
-                    userRef.get()
-                        .addOnSuccessListener { snapshot ->
-                            setLoading(false)
-                            val username = snapshot.child("username").getValue(String::class.java) ?: "User"
-                            val role = snapshot.child("role").getValue(String::class.java) ?: "user"
+        result.onSuccess { response ->
+            setLoading(false)
 
-                            onLoginSuccess(UserData(username, role))
-                        }
-                        .addOnFailureListener { exception ->
-                            setLoading(false)
-                            Toast.makeText(
-                                context,
-                                "Gagal memuat data: ${exception.message}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            // Default ke user jika gagal
-                            onLoginSuccess(UserData("User", "user"))
-                        }
-                } else {
-                    setLoading(false)
-                    Toast.makeText(
-                        context,
-                        "Error: User ID tidak ditemukan",
-                        Toast.LENGTH_SHORT
-                    ).show()
+            Log.d(TAG, "Login response - status: ${response.status}, success: ${response.success}")
+            Log.d(TAG, "Token data: ${response.data}")
+
+            if (response.success && response.data != null) {
+                // Save access token
+                val sharedPref = context.getSharedPreferences("AppPrefs", android.content.Context.MODE_PRIVATE)
+                with(sharedPref.edit()) {
+                    putString("token", response.data.accessToken)
+                    putString("refreshToken", response.data.refreshToken)
+                    apply()
                 }
+
+                Log.d(TAG, "Token saved successfully")
+
+                // Decode JWT token untuk mendapatkan user info
+                val userRole = decodeRoleFromToken(response.data.accessToken)
+
+                Log.d(TAG, "Decoded role from token: $userRole")
+
+                // Create UserData dengan informasi yang didapat
+                val userData = UserData(
+                    username = username,
+                    role = userRole,
+                    uid = null
+                )
+
+                onLoginSuccess(userData)
+
+                Toast.makeText(
+                    context,
+                    response.message ?: "Login berhasil",
+                    Toast.LENGTH_SHORT
+                ).show()
             } else {
-                setLoading(false)
-                val errorMessage = when {
-                    task.exception?.message?.contains("no user record") == true ->
-                        "Email tidak terdaftar"
-                    task.exception?.message?.contains("password is invalid") == true ->
-                        "Password salah"
-                    task.exception?.message?.contains("network") == true ->
-                        "Koneksi internet bermasalah"
-                    else -> "Login gagal: ${task.exception?.message}"
-                }
-                Toast.makeText(context, errorMessage, Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    context,
+                    response.message ?: "Login gagal",
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
+
+        result.onFailure { exception ->
+            setLoading(false)
+            val errorMessage = when {
+                exception.message?.contains("Unable to resolve host") == true ||
+                        exception.message?.contains("timeout") == true ->
+                    "Koneksi internet bermasalah"
+                exception.message?.contains("401") == true ||
+                        exception.message?.contains("Invalid credentials") == true ->
+                    "Username atau password salah"
+                else -> "Login gagal: ${exception.message}"
+            }
+            Toast.makeText(context, errorMessage, Toast.LENGTH_LONG).show()
+            Log.e(TAG, "Login error: $errorMessage", exception)
+        }
+    } catch (e: Exception) {
+        setLoading(false)
+        Toast.makeText(
+            context,
+            "Terjadi kesalahan: ${e.message}",
+            Toast.LENGTH_LONG
+        ).show()
+        Log.e(TAG, "Login exception", e)
+    }
+}
+
+// Decode role dari JWT token
+private fun decodeRoleFromToken(token: String): String {
+    try {
+        // JWT format: header.payload.signature
+        val parts = token.split(".")
+        if (parts.size != 3) return "nasabah"
+
+        // Decode payload (base64)
+        val payload = String(android.util.Base64.decode(parts[1], android.util.Base64.URL_SAFE))
+        Log.d(TAG, "JWT Payload: $payload")
+
+        // Parse JSON untuk mendapatkan role
+        // Payload format: {"user_id":"...","role":"nasabah","exp":...,"iat":...}
+        val roleRegex = """"role"\s*:\s*"([^"]+)"""".toRegex()
+        val matchResult = roleRegex.find(payload)
+        val role = matchResult?.groupValues?.get(1) ?: "nasabah"
+
+        Log.d(TAG, "Extracted role: $role")
+        return role
+
+    } catch (e: Exception) {
+        Log.e(TAG, "Error decoding token", e)
+        return "nasabah"
+    }
 }
