@@ -5,67 +5,131 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Scaffold
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.rememberNavController
-import com.example.nasabahcompose.R
 import com.example.nasabahcompose.data.Trash
+import com.example.nasabahcompose.data.toBalanceString
+import com.example.nasabahcompose.data.toTrash
+import com.example.nasabahcompose.network.ApiService
 import com.example.nasabahcompose.ui.nasabah.components.home.FeatureSection
 import com.example.nasabahcompose.ui.nasabah.components.home.HomeHeader
 import com.example.nasabahcompose.ui.nasabah.components.home.PickupDeliverySection
 import com.example.nasabahcompose.ui.nasabah.components.home.TrashPriceSection
 import com.example.nasabahcompose.ui.nasabah.components.commons.MyNavbarBar
+import com.example.nasabahcompose.utils.TokenManager
+import com.google.accompanist.swiperefresh.SwipeRefresh
+import com.google.accompanist.swiperefresh.rememberSwipeRefreshState
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(username: String, navController: NavHostController) {
+    var trashList by remember { mutableStateOf<List<Trash>>(emptyList()) }
+    var balancePoints by remember { mutableStateOf("0") }
+    var isLoadingBalance by remember { mutableStateOf(true) }
+    var isRefreshing by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val scrollState = rememberScrollState()
+
+    // Function untuk load semua data
+    suspend fun loadAllData() {
+        // Fetch trash data
+        val trashResult = ApiService.getAllTrash(context)
+        trashResult.onSuccess { response ->
+            if (response.status == "SUCCESS" && response.data != null) {
+                trashList = response.data.take(6).map { it.toTrash() }
+            }
+        }
+
+        // Fetch user balance
+        val balanceResult = ApiService.getUserBalance(context)
+        balanceResult.onSuccess { response ->
+            if (response.status == "SUCCESS" && response.data != null) {
+                val balance = response.data.balance
+                balancePoints = balance.toBalanceString()
+                android.util.Log.d("HomeScreen", "Balance loaded: $balancePoints")
+            } else {
+                balancePoints = "0"
+            }
+        }
+        balanceResult.onFailure { e ->
+            android.util.Log.e("HomeScreen", "Failed to load balance: ${e.message}")
+            balancePoints = "0"
+        }
+
+        isLoadingBalance = false
+    }
+
+    // Load data pertama kali
+    LaunchedEffect(Unit) {
+        scope.launch {
+            loadAllData()
+        }
+    }
+
+    // Function untuk refresh dengan token refresh
+    fun refresh() {
+        scope.launch {
+            isRefreshing = true
+
+            // Refresh token dulu
+            val tokenRefreshSuccess = TokenManager.refreshTokenManually(context)
+
+            if (tokenRefreshSuccess) {
+                android.util.Log.d("HomeScreen", "Token refreshed, loading data...")
+                loadAllData()
+            } else {
+                android.util.Log.e("HomeScreen", "Token refresh failed")
+            }
+
+            isRefreshing = false
+        }
+    }
+
     Scaffold(
         bottomBar = { MyNavbarBar(navController = navController, username = username) }
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0xFFF4F2F2))
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
+        SwipeRefresh(
+            state = rememberSwipeRefreshState(isRefreshing),
+            onRefresh = { refresh() }
         ) {
-            // Home Header
-            HomeHeader(
-                name = username,
-                points = "30.000",
-                onRedeemClick = { navController.navigate("pencairan") }
-            )
-
-            // PickupDeliverySection
-            PickupDeliverySection(navController = navController)
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // FeatureSection - FULL WIDTH dengan internal contentPadding
-            FeatureSection(navController = navController)
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // TrashPriceSection - FULL WIDTH dengan internal contentPadding
-            TrashPriceSection(
-                navController = navController,
-                trashList = listOf(
-                    Trash("Botol Plastik", 2000, R.drawable.sampah, "Plastik"),
-                    Trash("Kertas", 1000, R.drawable.buku, "Kertas"),
-                    Trash("Kardus", 1500, R.drawable.kardus2, "Kardus")
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFF4F2F2))
+                    .padding(padding)
+                    .verticalScroll(scrollState)
+            ) {
+                // Home Header dengan balance dari API
+                HomeHeader(
+                    name = username,
+                    points = balancePoints,
+                    onRedeemClick = { navController.navigate("pencairan") }
                 )
-            )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                // PickupDeliverySection
+                PickupDeliverySection(navController = navController)
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // FeatureSection (loading dialog ada di dalamnya)
+                FeatureSection(navController = navController)
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // TrashPriceSection - Tampilkan data dari API
+                TrashPriceSection(
+                    navController = navController,
+                    trashList = trashList
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
-}
-
-@Preview(showSystemUi = true)
-@Composable
-fun PreviewHomeScreen() {
-    HomeScreen(username = "Yusuf", navController = rememberNavController())
 }

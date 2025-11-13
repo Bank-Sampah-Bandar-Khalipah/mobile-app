@@ -1,6 +1,5 @@
 package com.example.nasabahcompose.ui.nasabah.components.home
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -14,107 +13,130 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import androidx.navigation.compose.rememberNavController
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.nasabahcompose.R
 import com.example.nasabahcompose.data.Trash
-import com.example.nasabahcompose.ui.theme.NasabahComposeTheme
 
 @Composable
-fun TrashPriceSection(navController: NavController,
-                      trashList: List<Trash>) {
+fun TrashPriceSection(
+    navController: NavController,
+    trashList: List<Trash>
+) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Harga Sampah", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp))
+            Text(
+                "Harga Sampah",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
 
             Text(
                 "Lihat Semua",
                 fontSize = 14.sp,
-                modifier = Modifier
-                    .padding(end = 16.dp)
-                    .clickable {
-                        navController.navigate("trash_price")
-                    }
+                color = Color(0xFF0B1D51),
+                modifier = Modifier.clickable {
+                    navController.navigate("trash_price")
+                }
             )
-
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(trashList) { trash ->
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .width(140.dp)
-                        .height(180.dp) ,
-                    colors = CardDefaults.cardColors(containerColor = Color.White)
-
+        // Tampilkan loading atau empty state jika list kosong
+        if (trashList.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(180.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Column(
-                    ) {
-                        // Gambar item
-                        AsyncImage(
-                            model = ImageRequest.Builder(LocalContext.current)
-                                .data(trash.imageRes) // bisa drawable atau url
-                                .crossfade(true)
-                                .build(),
-                            contentDescription = trash.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .height(100.dp)
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = trash.name,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        )
-                        Text(
-                            text = "Rp ${trash.price}/kg",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF204A31),
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        )
-                        Text(
-                            text = trash.category,
-                            fontSize = 12.sp,
-                            color = Color.Gray,
-                            modifier = Modifier.padding(horizontal = 8.dp)
-                        )
-                    }
+                    CircularProgressIndicator(
+                        color = Color(0xFF0B1D51),
+                        modifier = Modifier.size(32.dp),
+                        strokeWidth = 3.dp
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Memuat harga sampah...",
+                        fontSize = 12.sp,
+                        color = Color.Gray
+                    )
+                }
+            }
+        } else {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(trashList) { trash ->
+                    TrashPriceCard(trash = trash)
                 }
             }
         }
     }
 }
 
-@Preview(showBackground = true)
 @Composable
-fun TrashPriceSectionPreview() {
-    val dummyData = listOf(
-        Trash("Plastik", 500, R.drawable.sampah, "Plastik"),
-        Trash("Kertas Buku", 1000, R.drawable.buku, "Kertas"),
-        Trash("Kardus", 1500, R.drawable.kardus2, "Kardus")
-    )
+private fun TrashPriceCard(trash: Trash) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .width(140.dp)
+            .height(180.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column {
+            // Gambar item
+            AsyncImage(
+                model = ImageRequest.Builder(LocalContext.current)
+                    .data(trash.imageRes ?: R.drawable.kardus2) // default image
+                    .crossfade(true)
+                    .build(),
+                contentDescription = trash.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .height(100.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+            )
 
-    NasabahComposeTheme {
-        TrashPriceSection(navController = rememberNavController(), trashList = dummyData)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Column(modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(
+                    text = trash.name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+                Text(
+                    text = "Rp ${trash.price}/kg",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF204A31)
+                )
+                Text(
+                    text = trash.category,
+                    fontSize = 12.sp,
+                    color = Color.Gray,
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
-

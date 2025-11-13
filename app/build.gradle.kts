@@ -12,7 +12,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.nasabahcompose"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
@@ -94,6 +94,7 @@ dependencies {
     // DataStore
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.datastore:datastore-core:1.1.1")
+    implementation("com.google.accompanist:accompanist-swiperefresh:0.30.1")
 }
 
 // HAPUS baris ini:

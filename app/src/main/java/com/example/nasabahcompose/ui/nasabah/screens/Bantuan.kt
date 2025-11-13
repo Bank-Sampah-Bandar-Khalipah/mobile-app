@@ -26,6 +26,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.nasabahcompose.R
 import com.example.nasabahcompose.ui.nasabah.components.commons.CommonScreenHeader
 import com.example.nasabahcompose.ui.nasabah.components.commons.MyNavbarBar
+import com.example.nasabahcompose.ui.components.RefreshableScreen
 
 @Composable
 fun HelpScreen(username: String, navController: NavController) {
@@ -33,67 +34,71 @@ fun HelpScreen(username: String, navController: NavController) {
         bottomBar = { MyNavbarBar(navController = navController, username = username) },
         containerColor = Color(0xFFF4F2F2)
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 20.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+        RefreshableScreen(
+            onRefresh = { },
+            showErrorSnackbar = false
         ) {
-            // Header konsisten
-            CommonScreenHeader(
-                title = "Bantuan",
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(horizontal = 20.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CommonScreenHeader(
+                    title = "Bantuan",
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            Image(
-                painter = painterResource(id = R.drawable.ask_for_help),
-                contentDescription = "Ask for Help",
-                modifier = Modifier.size(120.dp)
-            )
+                Image(
+                    painter = painterResource(id = R.drawable.ask_for_help),
+                    contentDescription = "Ask for Help",
+                    modifier = Modifier.size(120.dp)
+                )
 
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
-            Text(
-                "Perlu Bantuan?",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.Black
-            )
+                Text(
+                    "Perlu Bantuan?",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.Black
+                )
 
-            Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                "Customer Service kami siap untuk membantu",
-                fontSize = 14.sp,
-                color = Color.Gray
-            )
+                Text(
+                    "Customer Service kami siap untuk membantu",
+                    fontSize = 14.sp,
+                    color = Color.Gray
+                )
 
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
-            HelpOptionItem(
-                icon = R.drawable.ic_wa,
-                title = "Whatsapp",
-                subtitle = "Hubungi melalui whatsapp kami",
-                url = "https://wa.me/6281234567890"
-            )
+                HelpOptionItem(
+                    icon = R.drawable.ic_wa,
+                    title = "Whatsapp",
+                    subtitle = "Hubungi melalui whatsapp kami",
+                    url = "https://wa.me/6281234567890"
+                )
 
-            HelpOptionItem(
-                icon = R.drawable.ic_ig,
-                title = "Instagram",
-                subtitle = "Hubungi melalui instagram kami",
-                url = "https://instagram.com"
-            )
+                HelpOptionItem(
+                    icon = R.drawable.ic_ig,
+                    title = "Instagram",
+                    subtitle = "Hubungi melalui instagram kami",
+                    url = "https://instagram.com"
+                )
 
-            HelpOptionItem(
-                icon = R.drawable.ic_fb,
-                title = "Facebook",
-                subtitle = "Hubungi melalui facebook kami",
-                url = "https://facebook.com"
-            )
+                HelpOptionItem(
+                    icon = R.drawable.ic_fb,
+                    title = "Facebook",
+                    subtitle = "Hubungi melalui facebook kami",
+                    url = "https://facebook.com"
+                )
 
-            Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
     }
 }
@@ -117,7 +122,6 @@ fun HelpOptionItem(icon: Int, title: String, subtitle: String, url: String) {
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Container untuk icon dengan background circle
             Box(
                 modifier = Modifier
                     .size(48.dp)

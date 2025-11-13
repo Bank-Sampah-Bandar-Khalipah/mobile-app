@@ -1,14 +1,22 @@
 package com.example.nasabahcompose.ui.nasabah.components.commons
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.ripple.rememberRipple
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.example.nasabahcompose.R
@@ -25,48 +33,86 @@ fun MyNavbarBar(navController: NavController, username: String) {
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: ""
 
-    NavigationBar(
-        containerColor = Color.White,
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(64.dp), // Fixed height untuk navbar
-        tonalElevation = 8.dp
+            .navigationBarsPadding(), // Tambahkan padding untuk navigation bar
+        color = Color.White,
+        shadowElevation = 12.dp,
+        tonalElevation = 0.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp), // Padding horizontal untuk jarak dari tepi
-            horizontalArrangement = Arrangement.SpaceEvenly
+                .height(65.dp)
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEach { item ->
                 val isSelected = currentRoute == item.route
 
-                NavigationBarItem(
-                    selected = isSelected,
+                BottomNavItem(
+                    item = item,
+                    isSelected = isSelected,
                     onClick = {
                         if (!isSelected) {
                             navController.navigate(item.route) {
                                 launchSingleTop = true
+                                popUpTo(navController.graph.startDestinationId) {
+                                    saveState = true
+                                }
+                                restoreState = true
                             }
                         }
                     },
-                    icon = {
-                        Icon(
-                            painter = item.icon,
-                            contentDescription = item.label,
-                            tint = if (isSelected) Color(0xFF1A4AC3) else Color.Gray,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    },
-                    alwaysShowLabel = false,
-                    colors = NavigationBarItemDefaults.colors(
-                        indicatorColor = Color.Transparent,
-                        selectedIconColor = Color(0xFF1A4AC3),
-                        unselectedIconColor = Color.Gray
-                    ),
-                    modifier = Modifier.weight(1f) // Distribusi merata
+                    modifier = Modifier.weight(1f)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BottomNavItem(
+    item: BottomMenuItem,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .clickable(
+                interactionSource = interactionSource,
+                indication = rememberRipple(bounded = true, radius = 40.dp),
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(vertical = 6.dp)
+        ) {
+            Icon(
+                painter = item.icon,
+                contentDescription = item.label,
+                tint = if (isSelected) Color(0xFF1A4AC3) else Color(0xFF9CA3AF),
+                modifier = Modifier.size(24.dp)
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = item.label,
+                fontSize = 11.sp,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (isSelected) Color(0xFF1A4AC3) else Color(0xFF9CA3AF),
+                maxLines = 1
+            )
         }
     }
 }

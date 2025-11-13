@@ -5,9 +5,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.People
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -29,9 +31,16 @@ sealed class AdminBottomNavItem(
         unselectedIcon = Icons.Outlined.Home
     )
 
+    object UserManagement : AdminBottomNavItem(
+        route = "admin_user_management",
+        title = "Users",
+        selectedIcon = Icons.Filled.People,
+        unselectedIcon = Icons.Outlined.People
+    )
+
     object User : AdminBottomNavItem(
         route = "admin_user",
-        title = "User",
+        title = "Profile",
         selectedIcon = Icons.Filled.Person,
         unselectedIcon = Icons.Outlined.Person
     )
@@ -44,6 +53,7 @@ fun AdminBottomNavigation(
 ) {
     val items = listOf(
         AdminBottomNavItem.Home,
+        AdminBottomNavItem.UserManagement,
         AdminBottomNavItem.User
     )
 

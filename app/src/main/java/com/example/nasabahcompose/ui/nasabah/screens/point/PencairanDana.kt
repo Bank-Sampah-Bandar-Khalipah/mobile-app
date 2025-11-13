@@ -2,50 +2,169 @@ package com.example.nasabahcompose.ui.nasabah.screens.point
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Divider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import androidx.navigation.compose.rememberNavController
 import com.example.nasabahcompose.R
+import com.example.nasabahcompose.data.toBalanceString
+import com.example.nasabahcompose.network.ApiService
 import com.example.nasabahcompose.ui.nasabah.components.commons.CommonHeader
+import com.example.nasabahcompose.ui.components.ConfirmationDialog
+import com.example.nasabahcompose.ui.components.LoadingDialog
+import com.example.nasabahcompose.ui.components.RefreshableScreen
+import com.example.nasabahcompose.ui.components.SuccessDialog
+import kotlinx.coroutines.launch
+import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
+import java.util.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PencairanDanaScreen(navController: NavController) {
-    val navy = Color(0xFF0B1F5C)
-    var nominal by rememberSaveable { mutableStateOf("") }
+    val navy = Color(0xFF0B1D51)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    Surface(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFFFBFAFA))
+    var nominal by rememberSaveable { mutableStateOf("") }
+    var displayNominal by rememberSaveable { mutableStateOf("") }
+    var balancePoints by remember { mutableStateOf("0") }
+    var balanceRupiah by remember { mutableStateOf("Rp 0") }
+    var balanceInt by remember { mutableStateOf(0) }
+    var isLoadingBalance by remember { mutableStateOf(true) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    var showConfirmDialog by remember { mutableStateOf(false) }
+    var showSuccessDialog by remember { mutableStateOf(false) }
+    var successMessage by remember { mutableStateOf("") }
+
+    fun formatRupiah(value: String): String {
+        if (value.isEmpty()) return ""
+
+        val cleanValue = value.replace(".", "")
+        return try {
+            val number = cleanValue.toLongOrNull() ?: return ""
+            val symbols = DecimalFormatSymbols(Locale("id", "ID"))
+            symbols.groupingSeparator = '.'
+            val formatter = DecimalFormat("#,###", symbols)
+            formatter.format(number)
+        } catch (e: Exception) {
+            value
+        }
+    }
+
+    suspend fun loadBalance() {
+        isLoadingBalance = true
+        errorMessage = null
+
+        val balanceResult = ApiService.getUserBalance(context)
+        balanceResult.onSuccess { response ->
+            if (response.status == "SUCCESS" && response.data != null) {
+                val balance = response.data.balance
+                balanceInt = balance
+                balancePoints = balance.toBalanceString()
+                balanceRupiah = "Rp ${balance.toBalanceString()}"
+            } else {
+                balancePoints = "0"
+                balanceRupiah = "Rp 0"
+                balanceInt = 0
+            }
+        }
+        balanceResult.onFailure { e ->
+            balancePoints = "0"
+            balanceRupiah = "Rp 0"
+            balanceInt = 0
+            errorMessage = e.message
+        }
+
+        isLoadingBalance = false
+    }
+
+    LaunchedEffect(Unit) {
+        loadBalance()
+    }
+
+    ConfirmationDialog(
+        title = "Konfirmasi Pencairan",
+        message = "Yakin ingin mencairkan Rp $displayNominal?",
+        confirmText = "Ya, Cairkan",
+        dismissText = "Batal",
+        isVisible = showConfirmDialog,
+        onConfirm = {
+            showConfirmDialog = false
+            isSubmitting = true
+
+            scope.launch {
+                val amount = nominal.replace(".", "").toIntOrNull() ?: 0
+                val result = ApiService.createWithdrawalRequest(context, amount)
+
+                result.onSuccess { response ->
+                    if (response.status == "SUCCESS") {
+                        successMessage = "Permintaan pencairan Rp $displayNominal berhasil dibuat. Menunggu persetujuan admin."
+                        showSuccessDialog = true
+                        nominal = ""
+                        displayNominal = ""
+                        loadBalance()
+                    } else {
+                        errorMessage = response.message ?: "Gagal membuat permintaan"
+                    }
+                }
+
+                result.onFailure { e ->
+                    errorMessage = e.message ?: "Terjadi kesalahan"
+                }
+
+                isSubmitting = false
+            }
+        },
+        onDismiss = {
+            showConfirmDialog = false
+        }
+    )
+
+    SuccessDialog(
+        title = "Berhasil!",
+        message = successMessage,
+        buttonText = "OK",
+        isVisible = showSuccessDialog,
+        onDismiss = {
+            showSuccessDialog = false
+            navController.popBackStack()
+        }
+    )
+
+    LoadingDialog(
+        message = "Memproses pencairan...",
+        isVisible = isSubmitting
+    )
+
+    RefreshableScreen(
+        onRefresh = { loadBalance() },
+        showErrorSnackbar = true
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // Header menggunakan CommonHeader
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFFFBFAFA))
+                .statusBarsPadding()
+                .verticalScroll(rememberScrollState())
+        ) {
             CommonHeader(
                 title = "Pencairan Dana",
                 navController = navController,
@@ -54,7 +173,6 @@ fun PencairanDanaScreen(navController: NavController) {
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Kartu poin atas (mini)
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -70,7 +188,6 @@ fun PencairanDanaScreen(navController: NavController) {
                         .padding(horizontal = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // left pill (ikon + teks poin)
                     Card(
                         shape = RoundedCornerShape(20.dp),
                         colors = CardDefaults.cardColors(containerColor = Color(0xFFF6F9FF)),
@@ -93,7 +210,7 @@ fun PencairanDanaScreen(navController: NavController) {
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "30.000 Poin",
+                                text = if (isLoadingBalance) "..." else "$balancePoints Poin",
                                 fontWeight = FontWeight.SemiBold,
                                 color = navy
                             )
@@ -102,7 +219,6 @@ fun PencairanDanaScreen(navController: NavController) {
 
                     Spacer(modifier = Modifier.weight(1f))
 
-                    // right icon (wallet)
                     Icon(
                         painter = painterResource(id = R.drawable.ic_money),
                         contentDescription = "Wallet",
@@ -113,12 +229,9 @@ fun PencairanDanaScreen(navController: NavController) {
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-
-            Divider(thickness = 1.dp, color = Color(0xFFE9E9E9))
-
+            HorizontalDivider(thickness = 1.dp, color = Color(0xFFE9E9E9))
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Total Saldo card
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -157,7 +270,10 @@ fun PencairanDanaScreen(navController: NavController) {
                                 tint = Color.Unspecified
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text(text = "Rp 30.000", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = if (isLoadingBalance) "..." else balanceRupiah,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -165,7 +281,6 @@ fun PencairanDanaScreen(navController: NavController) {
 
             Spacer(modifier = Modifier.height(36.dp))
 
-            // Pill title mengambang (Permintaan Pencairan Dana) - teks center
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -186,7 +301,8 @@ fun PencairanDanaScreen(navController: NavController) {
                         Text(
                             text = "Permintaan Pencairan Dana",
                             color = Color.White,
-                            fontSize = 18.sp
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
@@ -194,7 +310,6 @@ fun PencairanDanaScreen(navController: NavController) {
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Input nominal: TextField dengan teks/placeholder tengah horizontal dan center vertical dalam card area
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -202,38 +317,56 @@ fun PencairanDanaScreen(navController: NavController) {
                 contentAlignment = Alignment.Center
             ) {
                 TextField(
-                    value = nominal,
-                    onValueChange = { nominal = it },
+                    value = displayNominal,
+                    onValueChange = { newValue ->
+                        val cleanValue = newValue.replace(".", "")
+
+                        if (cleanValue.isEmpty() || cleanValue.all { it.isDigit() }) {
+                            nominal = cleanValue
+                            displayNominal = formatRupiah(cleanValue)
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp)
                         .shadow(3.dp, RoundedCornerShape(12.dp)),
                     singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(textAlign = TextAlign.Center),
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        textAlign = TextAlign.Center,
+                        fontSize = 16.sp
+                    ),
+                    prefix = {
+                        if (displayNominal.isNotEmpty()) {
+                            Text("Rp ", fontSize = 16.sp, color = Color.Black)
+                        }
+                    },
                     placeholder = {
                         Box(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = "Masukkan nominal yang ingin dicairkan",
                                 modifier = Modifier.fillMaxWidth(),
                                 textAlign = TextAlign.Center,
-                                color = Color(0xFF9A9A9A)
+                                color = Color(0xFF9A9A9A),
+                                fontSize = 14.sp
                             )
                         }
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = TextFieldDefaults.textFieldColors(
-                        containerColor = Color.White,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.White,
+                        unfocusedContainerColor = Color.White,
+                        disabledContainerColor = Color.White,
                         focusedIndicatorColor = Color.Transparent,
                         unfocusedIndicatorColor = Color.Transparent,
                         disabledIndicatorColor = Color.Transparent
                     ),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    enabled = !isSubmitting && !isLoadingBalance
                 )
             }
 
             Spacer(modifier = Modifier.height(28.dp))
 
-            // Tombol Cairkan Dana (tengah)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -241,24 +374,71 @@ fun PencairanDanaScreen(navController: NavController) {
                 contentAlignment = Alignment.Center
             ) {
                 Button(
-                    onClick = { /* TODO: implement action */ },
+                    onClick = {
+                        val amount = nominal.replace(".", "").toIntOrNull()
+                        when {
+                            amount == null || amount <= 0 -> {
+                                errorMessage = "Masukkan nominal yang valid"
+                            }
+                            amount > balanceInt -> {
+                                errorMessage = "Saldo tidak mencukupi. Saldo Anda: Rp ${balanceInt.toBalanceString()}"
+                            }
+                            else -> {
+                                showConfirmDialog = true
+                            }
+                        }
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF565D6B)),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    enabled = !isSubmitting && !isLoadingBalance && displayNominal.isNotEmpty()
                 ) {
-                    Text(text = "Cairkan Dana", color = Color.White)
+                    Text(
+                        text = "Cairkan Dana",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.height(40.dp))
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = "Permintaan pencairan akan diproses oleh admin dalam 1-3 hari kerja",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 40.dp),
+                textAlign = TextAlign.Center,
+                fontSize = 12.sp,
+                color = Color.Gray,
+                fontWeight = FontWeight.Normal
+            )
+
+            errorMessage?.let { error ->
+                Spacer(modifier = Modifier.height(16.dp))
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 40.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = Color(0xFFFFEBEE)
+                    ),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = error,
+                        modifier = Modifier.padding(12.dp),
+                        color = Color(0xFFD32F2F),
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Preview(showBackground = true, heightDp = 800)
-@Composable
-fun PencairanDanaPreview() {
-    val nav = rememberNavController()
-    PencairanDanaScreen(navController = nav)
 }

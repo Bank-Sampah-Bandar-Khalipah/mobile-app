@@ -13,16 +13,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
-import androidx.navigation.compose.rememberNavController
 import com.example.nasabahcompose.R
 import com.example.nasabahcompose.data.PickupDetail
+import com.example.nasabahcompose.data.TransactionDetailRequest
+import com.example.nasabahcompose.network.ApiService
+import com.example.nasabahcompose.ui.components.LoadingDialog
+import com.example.nasabahcompose.ui.components.RefreshableScreen
+import com.example.nasabahcompose.ui.components.SuccessDialog
 import com.example.nasabahcompose.ui.nasabah.components.commons.CommonHeader
+import com.example.nasabahcompose.ui.nasabah.components.commons.WarningAlertDialog
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -30,358 +36,422 @@ fun PengantaranScreen(
     navController: NavController,
     pickupDetail: PickupDetail
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var showBottomSheet by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    var isSubmitting by remember { mutableStateOf(false) }
+    var showWarningDialog by remember { mutableStateOf(false) }
+    var warningMessage by remember { mutableStateOf("") }
+
+    // ✅ Success dialog state
+    var showSuccessDialog by remember { mutableStateOf(false) }
+    var transactionIdResult by remember { mutableStateOf<String?>(null) }
+
+    // ✅ Warning dialog
+    WarningAlertDialog(
+        showDialog = showWarningDialog,
+        onDismiss = { showWarningDialog = false },
+        message = warningMessage
+    )
+
+    // ✅ Loading dialog untuk proses submit
+    LoadingDialog(
+        message = "Memproses transaksi...",
+        isVisible = isSubmitting
+    )
+
+    // ✅ Success dialog
+    SuccessDialog(
+        title = "Transaksi Berhasil!",
+        message = "Pengantaran sampah Anda telah berhasil diproses.",
+        buttonText = "Lihat Detail",
+        isVisible = showSuccessDialog,
+        onDismiss = {
+            showSuccessDialog = false
+            if (transactionIdResult != null) {
+                navController.navigate("detailSetoran/$transactionIdResult") {
+                    popUpTo("home") { inclusive = false }
+                }
+            } else {
+                navController.navigate("slip_setoran") {
+                    popUpTo("home") { inclusive = false }
+                }
+            }
+        }
+    )
+
+    // ✅ Wrap dengan RefreshableScreen
+    RefreshableScreen(
+        onRefresh = {
+            // Refresh tidak perlu load data tambahan di screen ini
+            // Karena data sudah diterima dari screen sebelumnya
+        }
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color(0xFFF4F2F2))
+                .statusBarsPadding()
         ) {
+            // Header - Selalu di top
             CommonHeader(
                 title = "Pengantaran",
                 navController = navController
             )
 
-            Column(
+            // Content
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 90.dp) // Space for sticky button
+                    .fillMaxWidth()
+                    .weight(1f)
             ) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(0.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF0FF)),
-                    elevation = CardDefaults.cardElevation(0.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 90.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.antar_ic),
-                            contentDescription = null,
-                            tint = Color.Unspecified,
-                            modifier = Modifier.size(48.dp)
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Antar Sendiri",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.sp,
-                                color = Color.Black
-                            )
-                            Text(
-                                text = "Antar sampah ke lokasi",
-                                fontSize = 12.sp,
-                                color = Color.Gray
-                            )
-                        }
-                        Button(
-                            onClick = { showBottomSheet = true },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color.White),
-                            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
-                            elevation = ButtonDefaults.buttonElevation(0.dp),
-                            modifier = Modifier.border(1.5.dp, Color(0xFF0A2B6E), RoundedCornerShape(50))
-                        ) {
-                            Text(
-                                text = "Ubah",
-                                color = Color(0xFF0A2B6E),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Text(
-                    text = "Antar sampah ke",
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 18.sp,
-                    color = Color.Black,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        elevation = CardDefaults.cardElevation(4.dp)
+                        shape = RoundedCornerShape(0.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF0FF)),
+                        elevation = CardDefaults.cardElevation(0.dp)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(20.dp),
+                                .padding(horizontal = 20.dp, vertical = 20.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .background(Color(0xFFE8EAF6), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_home2),
-                                    contentDescription = "Home Icon",
-                                    tint = Color.Unspecified,
-                                    modifier = Modifier.size(32.dp)
+                            Icon(
+                                painter = painterResource(id = R.drawable.antar_ic),
+                                contentDescription = null,
+                                tint = Color.Unspecified,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Antar Sendiri",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 16.sp,
+                                    color = Color.Black
+                                )
+                                Text(
+                                    text = "Antar sampah ke lokasi",
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
                                 )
                             }
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Column {
+                            Button(
+                                onClick = { showBottomSheet = true },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White),
+                                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+                                elevation = ButtonDefaults.buttonElevation(0.dp),
+                                modifier = Modifier.border(1.5.dp, Color(0xFF0A2B6E), RoundedCornerShape(50))
+                            ) {
                                 Text(
-                                    text = "Bandar Khalipah",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    color = Color(0xFF0A2B6E)
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Desa Bandar Khalipah, Kecamatan Percut Sei Tuan, Kabupaten Deli Serdang",
+                                    text = "Ubah",
+                                    color = Color(0xFF0A2B6E),
                                     fontSize = 14.sp,
-                                    color = Color.Gray,
-                                    lineHeight = 20.sp
+                                    fontWeight = FontWeight.Medium
                                 )
                             }
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
 
-                Text(
-                    text = "Detail Setoran Sampah",
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 18.sp,
-                    color = Color.Black,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
+                    Text(
+                        text = "Antar sampah ke",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 18.sp,
+                        color = Color.Black,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
 
-                Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
-                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
-                        elevation = CardDefaults.cardElevation(4.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Text(
-                                text = "ID Laporan",
-                                fontSize = 12.sp,
-                                color = Color.Gray
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = pickupDetail.idLaporan,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                                color = Color.Black,
-                                modifier = Modifier.padding(bottom = 16.dp)
-                            )
-
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(4.dp)
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(20.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Nama Petugas",
-                                        fontSize = 12.sp,
-                                        color = Color.Gray
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = pickupDetail.petugas,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        color = Color.Black
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .background(Color(0xFFE8EAF6), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_home2),
+                                        contentDescription = "Home Icon",
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier.size(32.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalAlignment = Alignment.End
-                                ) {
+                                Spacer(modifier = Modifier.width(16.dp))
+                                Column {
                                     Text(
-                                        text = "Tanggal & Waktu",
-                                        fontSize = 12.sp,
-                                        color = Color.Gray
+                                        text = "Bandar Khalipah",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = Color(0xFF0A2B6E)
                                     )
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Text(
-                                        text = pickupDetail.tanggalWaktu,
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = "Desa Bandar Khalipah, Kecamatan Percut Sei Tuan, Kabupaten Deli Serdang",
                                         fontSize = 14.sp,
-                                        color = Color.Black
+                                        color = Color.Gray,
+                                        lineHeight = 20.sp
                                     )
                                 }
                             }
+                        }
+                    }
 
-                            Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
 
-                            pickupDetail.listSampah.forEach { (nama, berat, harga) ->
-                                val hargaPerKg = (harga / berat).toInt()
-                                val showHargaPerKg = hargaPerKg != harga
+                    Text(
+                        text = "Detail Setoran Sampah",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 18.sp,
+                        color = Color.Black,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            elevation = CardDefaults.cardElevation(4.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(20.dp)) {
+                                Text(
+                                    text = "Tanggal & Waktu",
+                                    fontSize = 12.sp,
+                                    color = Color.Gray
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = pickupDetail.tanggalWaktu,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                    color = Color.Black,
+                                    modifier = Modifier.padding(bottom = 16.dp)
+                                )
+
+                                Spacer(modifier = Modifier.height(20.dp))
+
+                                pickupDetail.listSampah.forEach { (nama, berat, harga) ->
+                                    val hargaPerKg = (harga / berat).toInt()
+                                    val showHargaPerKg = hargaPerKg != harga
+
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Text(
+                                                text = nama,
+                                                fontSize = 14.sp,
+                                                color = Color.Gray
+                                            )
+
+                                            Text(
+                                                text = " | ",
+                                                fontSize = 14.sp,
+                                                color = Color.LightGray,
+                                                modifier = Modifier.padding(horizontal = 4.dp)
+                                            )
+
+                                            Text(
+                                                text = String.format("%.1f", berat),
+                                                fontSize = 14.sp,
+                                                color = Color.Black,
+                                                fontWeight = FontWeight.Normal
+                                            )
+
+                                            Text(
+                                                text = " Kg",
+                                                fontSize = 14.sp,
+                                                color = Color.Black,
+                                                fontWeight = FontWeight.Normal
+                                            )
+                                        }
+
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.End,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            if (showHargaPerKg) {
+                                                Text(
+                                                    text = "Rp${String.format("%,d", hargaPerKg)}",
+                                                    fontSize = 12.sp,
+                                                    color = Color.Gray
+                                                )
+
+                                                Text(
+                                                    text = " s.d ",
+                                                    fontSize = 12.sp,
+                                                    color = Color.Gray
+                                                )
+                                            }
+
+                                            Text(
+                                                text = "Rp${String.format("%,d", harga)}",
+                                                fontSize = 14.sp,
+                                                color = Color.Black,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 16.dp),
+                                    thickness = 1.dp,
+                                    color = Color(0xFFE0E0E0)
+                                )
+
+                                val totalBerat = pickupDetail.listSampah.sumOf { it.second.toDouble() }
+                                val totalHarga = pickupDetail.listSampah.sumOf { it.third }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = nama,
-                                            fontSize = 14.sp,
-                                            color = Color.Gray
+                                            text = "Total",
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 16.sp,
+                                            color = Color.Black
                                         )
 
                                         Text(
                                             text = " | ",
-                                            fontSize = 14.sp,
+                                            fontSize = 16.sp,
                                             color = Color.LightGray,
                                             modifier = Modifier.padding(horizontal = 4.dp)
                                         )
 
                                         Text(
-                                            text = String.format("%.1f", berat),
-                                            fontSize = 14.sp,
-                                            color = Color.Black,
-                                            fontWeight = FontWeight.Normal
+                                            text = String.format("%.1f", totalBerat),
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 16.sp,
+                                            color = Color.Black
                                         )
 
                                         Text(
                                             text = " Kg",
-                                            fontSize = 14.sp,
-                                            color = Color.Black,
-                                            fontWeight = FontWeight.Normal
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 16.sp,
+                                            color = Color.Black
                                         )
                                     }
 
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.End,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        if (showHargaPerKg) {
-                                            Text(
-                                                text = "Rp${String.format("%,d", hargaPerKg)}",
-                                                fontSize = 12.sp,
-                                                color = Color.Gray
-                                            )
-
-                                            Text(
-                                                text = " s.d ",
-                                                fontSize = 12.sp,
-                                                color = Color.Gray
-                                            )
-                                        }
-
-                                        Text(
-                                            text = "Rp${String.format("%,d", harga)}",
-                                            fontSize = 14.sp,
-                                            color = Color.Black,
-                                            fontWeight = FontWeight.Medium
-                                        )
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 16.dp),
-                                thickness = 1.dp,
-                                color = Color(0xFFE0E0E0)
-                            )
-
-                            val totalBerat = pickupDetail.listSampah.sumOf { it.second }
-                            val totalHarga = pickupDetail.listSampah.sumOf { it.third }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "Total",
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = "Rp${String.format("%,d", totalHarga)}",
+                                        fontWeight = FontWeight.Bold,
                                         fontSize = 16.sp,
-                                        color = Color.Black
-                                    )
-
-                                    Text(
-                                        text = " | ",
-                                        fontSize = 16.sp,
-                                        color = Color.LightGray,
-                                        modifier = Modifier.padding(horizontal = 4.dp)
-                                    )
-
-                                    Text(
-                                        text = String.format("%.1f", totalBerat),
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 16.sp,
-                                        color = Color.Black
-                                    )
-
-                                    Text(
-                                        text = " Kg",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 16.sp,
-                                        color = Color.Black
+                                        color = Color(0xFF0A2B6E)
                                     )
                                 }
-
-                                Text(
-                                    text = "Rp${String.format("%,d", totalHarga)}",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    color = Color(0xFF0A2B6E)
-                                )
                             }
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(24.dp))
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-        }
+                // Button di overlay
+                Button(
+                    onClick = {
+                        isSubmitting = true
+                        scope.launch {
+                            try {
+                                val details = pickupDetail.listSampah.map { (jenis, weight, _) ->
+                                    TransactionDetailRequest(
+                                        jenisSampah = jenis,
+                                        weightKg = weight
+                                    )
+                                }
 
-        // Sticky Button at Bottom - Transparent Background
-        Button(
-            onClick = { /* aksi kirim data */ },
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .padding(horizontal = 20.dp, vertical = 20.dp)
-                .height(50.dp),
-            shape = RoundedCornerShape(25.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A2B6E))
-        ) {
-            Text(
-                text = "Antar Sekarang",
-                color = Color.White,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+                                val markerAddress = "ANTAR SENDIRI - Nasabah datang langsung ke Bank Sampah"
+                                val fixedPhone = "081234567890"
+
+                                val result = ApiService.createTransactionAntar(
+                                    context = context,
+                                    alamat = markerAddress,
+                                    noHp = fixedPhone,
+                                    details = details
+                                )
+
+                                result.onSuccess { response ->
+                                    isSubmitting = false
+                                    transactionIdResult = response.data?.transactionId
+
+                                    // ✅ Tampilkan success dialog
+                                    showSuccessDialog = true
+                                }
+
+                                result.onFailure { error ->
+                                    isSubmitting = false
+                                    warningMessage = "Gagal mengirim permintaan: ${error.message}"
+                                    showWarningDialog = true
+                                }
+                            } catch (e: Exception) {
+                                isSubmitting = false
+                                warningMessage = "Error: ${e.message}"
+                                showWarningDialog = true
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 20.dp, vertical = 20.dp)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .height(50.dp),
+                    shape = RoundedCornerShape(25.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A2B6E)),
+                    enabled = !isSubmitting
+                ) {
+                    Text(
+                        text = "Antar Sekarang",
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
         }
     }
 
@@ -412,9 +482,7 @@ fun PengantaranScreen(
                         .fillMaxWidth()
                         .clickable {
                             showBottomSheet = false
-                            navController.navigate("delivery") {
-                                popUpTo("pengantaran") { inclusive = true }
-                            }
+                            navController.popBackStack()
                         }
                         .padding(vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -457,7 +525,7 @@ fun PengantaranScreen(
                         .clickable {
                             showBottomSheet = false
                             navController.navigate("pickup") {
-                                popUpTo("pengantaran") { inclusive = true }
+                                popUpTo("home") { inclusive = false }
                             }
                         }
                         .padding(vertical = 16.dp),
@@ -497,24 +565,4 @@ fun PengantaranScreen(
             }
         }
     }
-}
-
-@Preview(showBackground = true, showSystemUi = true)
-@Composable
-fun PreviewPengantaranScreen() {
-    val dummyPickupDetail = PickupDetail(
-        idLaporan = "LAP12345",
-        petugas = "Budi Santoso",
-        tanggalWaktu = "16 Oktober 2025, 10:00",
-        listSampah = listOf(
-            Triple("Plastik", 2.5, 5000),
-            Triple("Kertas", 1.2, 3000),
-            Triple("Kardus", 3.0, 6000)
-        )
-    )
-
-    PengantaranScreen(
-        navController = rememberNavController(),
-        pickupDetail = dummyPickupDetail
-    )
 }

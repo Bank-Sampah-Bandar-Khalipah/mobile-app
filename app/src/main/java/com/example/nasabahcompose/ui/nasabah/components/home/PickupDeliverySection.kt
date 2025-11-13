@@ -5,6 +5,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -14,9 +19,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
+import com.example.nasabahcompose.ui.components.LoadingDialog
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun PickupDeliverySection(navController: NavHostController) {
+    // ✅ State untuk loading dialog
+    var isNavigating by remember { mutableStateOf(false) }
+    var loadingMessage by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    // ✅ Loading dialog
+    LoadingDialog(
+        message = loadingMessage,
+        isVisible = isNavigating
+    )
+
     Column(modifier = Modifier.padding(16.dp)) {
         Text(
             text = "Penjemputan sekarang untuk ambil di tempat atau diantar ke lokasimu!",
@@ -30,10 +49,17 @@ fun PickupDeliverySection(navController: NavHostController) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Pick Up Card
+            // Antar Sendiri Card
             Card(
                 onClick = {
-                    navController.navigate("delivery")
+                    scope.launch {
+                        isNavigating = true
+                        loadingMessage = "Memuat Antar Sendiri..."
+                        delay(100) // Delay agar loading sempat muncul
+                        delay(300) // Delay untuk UX
+                        isNavigating = false
+                        navController.navigate("delivery")
+                    }
                 },
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -53,7 +79,7 @@ fun PickupDeliverySection(navController: NavHostController) {
                         Text("Antar sampah ke lokasi", fontSize = 14.sp, color = Color(0xFF3B3B3B))
                     }
 
-                    // Bubble dekorasi kiri bawah (dummy circle)
+                    // Bubble dekorasi kiri bawah
                     Box(
                         modifier = Modifier
                             .size(60.dp)
@@ -64,10 +90,17 @@ fun PickupDeliverySection(navController: NavHostController) {
                 }
             }
 
-            // Delivery Card
+            // Dijemput Card
             Card(
                 onClick = {
-                    navController.navigate("pickup")
+                    scope.launch {
+                        isNavigating = true
+                        loadingMessage = "Memuat Jemput Sampah..."
+                        delay(100) // Delay agar loading sempat muncul
+                        delay(300) // Delay untuk UX
+                        isNavigating = false
+                        navController.navigate("pickup")
+                    }
                 },
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -87,7 +120,7 @@ fun PickupDeliverySection(navController: NavHostController) {
                         Text("Segera diantar ke lokasimu", fontSize = 14.sp, color = Color(0xFF3B3B3B))
                     }
 
-                    // Bubble dekorasi kanan bawah (dummy circle)
+                    // Bubble dekorasi kanan bawah
                     Box(
                         modifier = Modifier
                             .size(60.dp)
@@ -108,4 +141,3 @@ fun PickupDeliverySectionPreview() {
     val dummyNavController = rememberNavController()
     PickupDeliverySection(navController = dummyNavController)
 }
-

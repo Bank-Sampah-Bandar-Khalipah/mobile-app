@@ -1,5 +1,6 @@
 package com.example.nasabahcompose.activities.dashboard
 
+import android.content.Context
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -16,9 +17,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.navigation.compose.*
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
-import com.example.nasabahcompose.R
 import com.example.nasabahcompose.data.PickupDetail
-import com.example.nasabahcompose.data.Trash
+import com.example.nasabahcompose.data.UserCache
 import com.example.nasabahcompose.ui.admin.components.AdminBottomNavigation
 import com.example.nasabahcompose.ui.admin.screens.*
 import com.example.nasabahcompose.ui.auth.LoginScreen
@@ -34,6 +34,8 @@ import com.example.nasabahcompose.ui.nasabah.screens.point.PencairanDanaScreen
 import com.example.nasabahcompose.ui.nasabah.screens.policy.PrivacyPolicyScreen
 import com.example.nasabahcompose.ui.nasabah.screens.trash.TrashPriceScreen
 import com.example.nasabahcompose.utils.AuthManager
+import com.example.nasabahcompose.utils.TokenManager
+import kotlinx.coroutines.launch
 
 private const val TAG = "MainActivity"
 
@@ -41,36 +43,34 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val dummyTrashList = listOf(
-            Trash("Botol Plastik", 2000, R.drawable.sampah, "Plastik"),
-            Trash("Kertas", 1000, R.drawable.buku, "Kertas"),
-            Trash("Kardus", 1500, R.drawable.kardus2, "Kardus")
-        )
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
 
         setContent {
-            val systemUiController = com.google.accompanist.systemuicontroller.rememberSystemUiController()
-            val darkIcons = true
+            val systemUiController =
+                com.google.accompanist.systemuicontroller.rememberSystemUiController()
 
             SideEffect {
                 systemUiController.setStatusBarColor(
-                    color = Color.White,
-                    darkIcons = darkIcons
+                    color = Color(0xFF0B1D51),
+                    darkIcons = false
                 )
                 systemUiController.setNavigationBarColor(
                     color = Color.White,
-                    darkIcons = darkIcons
+                    darkIcons = true
                 )
             }
 
             val navController = rememberNavController()
+            val scope = rememberCoroutineScope()
 
-            // State untuk auth check
             var isCheckingAuth by remember { mutableStateOf(true) }
             var isLoggedIn by remember { mutableStateOf(false) }
             var username by remember { mutableStateOf("") }
             var userRole by remember { mutableStateOf("") }
 
-            // Check auth saat pertama kali
+            // ✅ Monitor token state
+            val tokenState by TokenManager.tokenState.collectAsState()
+
             LaunchedEffect(Unit) {
                 AuthManager.checkUserAuth(
                     context = this@MainActivity,
@@ -80,9 +80,28 @@ class MainActivity : ComponentActivity() {
                         userRole = savedRole
                         isCheckingAuth = false
 
-                        Log.d(TAG, "Auth check completed - logged in: $loggedIn, user: $savedUsername, role: $savedRole")
+                        // ✅ Start auto refresh jika logged in
+                        if (loggedIn) {
+                            TokenManager.startAutoRefresh(this@MainActivity, scope)
+                            Log.d(TAG, "✅ Token auto-refresh started")
+                        }
+
+                        Log.d(
+                            TAG,
+                            "Auth check completed - logged in: $loggedIn, user: $savedUsername, role: $savedRole"
+                        )
                     }
                 )
+            }
+
+            // ✅ Stop auto refresh saat activity destroyed
+            DisposableEffect(Unit) {
+                onDispose {
+                    if (isLoggedIn) {
+                        TokenManager.stopAutoRefresh()
+                        Log.d(TAG, "✅ Token auto-refresh stopped")
+                    }
+                }
             }
 
             if (isCheckingAuth) {
@@ -93,7 +112,6 @@ class MainActivity : ComponentActivity() {
                     CircularProgressIndicator(color = Color(0xFF0B1D51))
                 }
             } else {
-                // Selalu start dari login jika belum login, atau dari home/admin_home jika sudah login
                 val startDest = when {
                     !isLoggedIn -> "login"
                     userRole == "admin" -> "admin_home"
@@ -106,44 +124,52 @@ class MainActivity : ComponentActivity() {
                     navController = navController,
                     startDestination = startDest
                 ) {
-                    // ============ LOGIN SCREEN ============
                     composable("login") {
                         LoginScreen(onLoginSuccess = { userData ->
-                            Log.d(TAG, "Login success callback - username: ${userData.username}, role: ${userData.role}")
+                            Log.d(
+                                TAG,
+                                "Login success callback - username: ${userData.username}, role: ${userData.role}"
+                            )
 
-                            // Update state PERTAMA
                             username = userData.username
                             userRole = userData.role
                             isLoggedIn = true
 
-                            // Save login state
+                            UserCache.put(userData.userId, userData.username)
+
+                            val sharedPref = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+                            val accessToken = sharedPref.getString("token", "") ?: ""
+                            val refreshToken = sharedPref.getString("refresh_token", "") ?: ""
+
                             AuthManager.saveLoginState(
                                 this@MainActivity,
                                 userData.username,
-                                userData.role
+                                userData.role,
+                                accessToken,
+                                refreshToken
                             )
 
-                            // Navigate LANGSUNG dengan informasi role yang sudah pasti
+                            // ✅ Start auto refresh setelah login
+                            TokenManager.startAutoRefresh(this@MainActivity, scope)
+                            Log.d(TAG, "✅ Token auto-refresh started after login")
+
                             val destination = if (userData.role == "admin") "admin_home" else "home"
                             Log.d(TAG, "Navigating to: $destination")
 
-                            // Navigate dengan strategy yang benar
                             navController.navigate(destination) {
-                                // Hapus semua back stack sampai login (tidak inclusive)
-                                // Lalu replace login dengan destination baru
                                 popUpTo("login") {
-                                    inclusive = true  // Hapus login dari back stack
+                                    inclusive = true
                                 }
                                 launchSingleTop = true
                             }
                         })
                     }
 
-                    // ============ ADMIN ROUTES ============
+                    // Admin Home Screen
                     composable("admin_home") {
                         val currentRoute = navController.currentBackStackEntry?.destination?.route
-
                         Scaffold(
+                            modifier = Modifier.fillMaxSize(),
                             bottomBar = {
                                 AdminBottomNavigation(
                                     navController = navController,
@@ -151,7 +177,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         ) { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
+                            Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
                                 AdminHomeScreen(
                                     username = username,
                                     navController = navController
@@ -160,65 +186,19 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    composable("admin_withdrawal") {
-                        Scaffold { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
-                                AdminWithdrawalScreen(
-                                    username = username,
-                                    navController = navController
-                                )
-                            }
-                        }
+                    // Admin Create User Screen
+                    composable("admin_create_user") {
+                        AdminCreateUserScreen(
+                            username = username,
+                            navController = navController
+                        )
                     }
 
-                    composable("admin_edit_information") {
-                        Scaffold { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
-                                AdminEditInformationScreen(
-                                    username = username,
-                                    navController = navController
-                                )
-                            }
-                        }
-                    }
-
-                    composable("admin_pickup") {
-                        Scaffold { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
-                                AdminPickUpScreen(
-                                    username = username,
-                                    navController = navController
-                                )
-                            }
-                        }
-                    }
-
-                    composable("admin_gathering") {
-                        Scaffold { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
-                                AdminGatheringScreen(
-                                    username = username,
-                                    navController = navController
-                                )
-                            }
-                        }
-                    }
-
-                    composable("admin_add") {
-                        Scaffold { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
-                                AdminAddScreen(
-                                    username = username,
-                                    navController = navController
-                                )
-                            }
-                        }
-                    }
-
-                    composable("admin_user") {
+                    // Admin User Management Screen
+                    composable("admin_user_management") {
                         val currentRoute = navController.currentBackStackEntry?.destination?.route
-
                         Scaffold(
+                            modifier = Modifier.fillMaxSize(),
                             bottomBar = {
                                 AdminBottomNavigation(
                                     navController = navController,
@@ -226,16 +206,38 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         ) { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
+                            Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
+                                AdminUserManagementScreen(
+                                    username = username,
+                                    navController = navController
+                                )
+                            }
+                        }
+                    }
+
+                    // Admin User Screen (Profile)
+                    composable("admin_user") {
+                        val currentRoute = navController.currentBackStackEntry?.destination?.route
+                        Scaffold(
+                            modifier = Modifier.fillMaxSize(),
+                            bottomBar = {
+                                AdminBottomNavigation(
+                                    navController = navController,
+                                    currentRoute = currentRoute
+                                )
+                            }
+                        ) { paddingValues ->
+                            Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
                                 AdminUserScreen(
                                     username = username,
                                     navController = navController,
                                     onLogout = {
+                                        UserCache.clear()
+                                        TokenManager.stopAutoRefresh() // ✅ Stop auto refresh
                                         AuthManager.logout(this@MainActivity)
                                         isLoggedIn = false
                                         username = ""
                                         userRole = ""
-
                                         navController.navigate("login") {
                                             popUpTo(0) { inclusive = true }
                                             launchSingleTop = true
@@ -246,40 +248,119 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    composable("admin_edit_profile") {
-                        Scaffold { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
-                                AdminEditProfileScreen(
-                                    username = username,
-                                    navController = navController
-                                )
+                    composable("admin_withdrawal") {
+                        AdminWithdrawalScreen(
+                            username = username,
+                            navController = navController
+                        )
+                    }
+
+                    composable("admin_edit_information") {
+                        AdminEditInformationScreen(
+                            username = username,
+                            navController = navController
+                        )
+                    }
+
+                    composable("admin_pickup") {
+                        AdminPickUpScreen(
+                            username = username,
+                            navController = navController
+                        )
+                    }
+
+                    composable(
+                        route = "admin_pickup_detail/{transactionId}",
+                        arguments = listOf(navArgument("transactionId") { type = NavType.StringType })
+                    ) { backStackEntry ->
+                        val transactionId = backStackEntry.arguments?.getString("transactionId") ?: ""
+                        AdminPickUpDetailScreen(
+                            transactionId = transactionId,
+                            navController = navController
+                        )
+                    }
+
+                    composable(
+                        route = "admin_gathering/{wasteDataJson}/{transactionContextJson}",
+                        arguments = listOf(
+                            navArgument("wasteDataJson") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            },
+                            navArgument("transactionContextJson") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
                             }
-                        }
+                        )
+                    ) { backStackEntry ->
+                        val wasteDataJson = backStackEntry.arguments?.getString("wasteDataJson")
+                        val transactionContextJson = backStackEntry.arguments?.getString("transactionContextJson")
+                        AdminGatheringScreen(
+                            username = username,
+                            navController = navController,
+                            wasteDataJson = wasteDataJson,
+                            transactionContextJson = transactionContextJson
+                        )
+                    }
+
+                    composable("admin_gathering") {
+                        AdminGatheringScreen(
+                            username = username,
+                            navController = navController,
+                            wasteDataJson = null,
+                            transactionContextJson = null
+                        )
+                    }
+
+                    composable(
+                        route = "admin_add/{transactionJson}",
+                        arguments = listOf(
+                            navArgument("transactionJson") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        )
+                    ) { backStackEntry ->
+                        val transactionJson = backStackEntry.arguments?.getString("transactionJson")
+                        AdminAddScreen(
+                            username = username,
+                            navController = navController,
+                            transactionJson = transactionJson
+                        )
+                    }
+
+                    composable("admin_add") {
+                        AdminAddScreen(
+                            username = username,
+                            navController = navController,
+                            transactionJson = null
+                        )
+                    }
+
+                    composable("admin_edit_profile") {
+                        AdminEditProfileScreen(
+                            username = username,
+                            navController = navController
+                        )
                     }
 
                     composable("admin_edit_password") {
-                        Scaffold { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
-                                AdminEditPasswordScreen(
-                                    username = username,
-                                    navController = navController
-                                )
-                            }
-                        }
+                        AdminEditPasswordScreen(
+                            username = username,
+                            navController = navController
+                        )
                     }
 
                     composable("admin_privacy_policy") {
-                        Scaffold { paddingValues ->
-                            Box(modifier = Modifier.padding(paddingValues)) {
-                                AdminPrivacyPolicyScreen(
-                                    username = username,
-                                    navController = navController
-                                )
-                            }
-                        }
+                        AdminPrivacyPolicyScreen(
+                            username = username,
+                            navController = navController
+                        )
                     }
 
-                    // ============ NASABAH ROUTES ============
                     composable("home") {
                         HomeScreen(username = username, navController = navController)
                     }
@@ -300,10 +381,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     composable("trash_price") {
-                        TrashPriceScreen(
-                            navController = navController,
-                            trashList = dummyTrashList
-                        )
+                        TrashPriceScreen(navController = navController)
                     }
 
                     composable("delivery") {
@@ -349,7 +427,8 @@ class MainActivity : ComponentActivity() {
                         )
                     ) { backStackEntry ->
                         val encoded = backStackEntry.arguments?.getString("dataJson") ?: ""
-                        val addressEncoded = backStackEntry.arguments?.getString("userAddress") ?: ""
+                        val addressEncoded =
+                            backStackEntry.arguments?.getString("userAddress") ?: ""
 
                         val decoded = java.net.URLDecoder.decode(
                             encoded,
@@ -360,7 +439,8 @@ class MainActivity : ComponentActivity() {
                             java.nio.charset.StandardCharsets.UTF_8.toString()
                         )
 
-                        val pickupDetail = com.google.gson.Gson().fromJson(decoded, PickupDetail::class.java)
+                        val pickupDetail =
+                            com.google.gson.Gson().fromJson(decoded, PickupDetail::class.java)
 
                         PenjemputanScreen(
                             navController = navController,

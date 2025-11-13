@@ -22,12 +22,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.example.nasabahcompose.data.TrashItem
 
 @Composable
 fun JenisSampahCard(
-    name: String,
+    trashItem: TrashItem,
     iconRes: Int,
-    pricePerKg: Int,
     modifier: Modifier = Modifier,
     onWeightChanged: (Float, Int) -> Unit = { _, _ -> }
 ) {
@@ -35,6 +35,7 @@ fun JenisSampahCard(
     var showDialog by remember { mutableStateOf(false) }
     var inputText by remember { mutableStateOf("") }
 
+    val pricePerKg = trashItem.price.toIntOrNull() ?: 0
     val totalPrice = (weight * pricePerKg).toInt()
 
     // Update parent saat weight berubah
@@ -65,7 +66,7 @@ fun JenisSampahCard(
                 ) {
                     Icon(
                         painter = painterResource(id = iconRes),
-                        contentDescription = name,
+                        contentDescription = trashItem.trash,
                         tint = Color(0xFF004AAD),
                         modifier = Modifier.size(24.dp)
                     )
@@ -75,13 +76,13 @@ fun JenisSampahCard(
 
                 Column {
                     Text(
-                        text = name,
+                        text = trashItem.trash,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF004AAD)
                     )
                     Text(
-                        text = "Rp ${pricePerKg}/kg",
+                        text = "Rp ${String.format("%,d", pricePerKg)}/kg",
                         fontSize = 12.sp,
                         color = Color(0xFF666666)
                     )
@@ -165,7 +166,7 @@ fun JenisSampahCard(
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
                     Text(
-                        text = "Masukkan Berat $name",
+                        text = "Masukkan Berat ${trashItem.trash}",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.Black
@@ -182,7 +183,6 @@ fun JenisSampahCard(
                         BasicTextField(
                             value = inputText,
                             onValueChange = { newValue ->
-                                // Hanya terima angka dan titik desimal
                                 if (newValue.isEmpty() || newValue.matches(Regex("^\\d*\\.?\\d{0,2}$"))) {
                                     inputText = newValue
                                 }
@@ -225,7 +225,6 @@ fun JenisSampahCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Tombol Batal
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -245,7 +244,6 @@ fun JenisSampahCard(
                             )
                         }
 
-                        // Tombol Simpan
                         Box(
                             modifier = Modifier
                                 .weight(1f)

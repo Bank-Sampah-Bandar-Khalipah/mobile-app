@@ -49,8 +49,9 @@ data class AuthTokenData(
 // Untuk menyimpan user data lokal
 data class UserData(
     val username: String = "",
-    val role: String = "nasabah",  // default nasabah
-    val uid: String? = null
+    val role: String = "nasabah",
+    val uid: String? = null,
+    val userId: String = ""  // ID user dari JWT token
 )
 
 data class SignOutResponse(

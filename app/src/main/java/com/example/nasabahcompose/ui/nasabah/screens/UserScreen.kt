@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,132 +26,183 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import com.example.nasabahcompose.R
+import com.example.nasabahcompose.ui.components.ConfirmationDialog
+import com.example.nasabahcompose.ui.components.LoadingDialog
 import com.example.nasabahcompose.ui.nasabah.components.commons.CommonScreenHeader
 import com.example.nasabahcompose.ui.nasabah.components.commons.MyNavbarBar
 import com.example.nasabahcompose.utils.AuthManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun UserScreen(username: String, navController: NavController) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     // Ambil username dari AuthManager (SharedPreferences)
     val displayUsername = remember { AuthManager.getUsername(context) }
     val userRole = remember { AuthManager.getRole(context) }
 
+    // ✅ State untuk loading dialog
+    var isNavigating by remember { mutableStateOf(false) }
+
+    // ✅ State untuk confirmation dialog logout
+    var showLogoutConfirmation by remember { mutableStateOf(false) }
+
+    // ✅ Loading dialog untuk navigasi ke Kebijakan Privasi
+    LoadingDialog(
+        message = "Memuat Kebijakan Privasi...",
+        isVisible = isNavigating
+    )
+
+    // ✅ Confirmation dialog untuk logout
+    ConfirmationDialog(
+        title = "Keluar Akun",
+        message = "Apakah Anda yakin ingin keluar dari akun ini?",
+        confirmText = "Ya, Keluar",
+        dismissText = "Batal",
+        icon = Icons.Default.ExitToApp,
+        iconTint = Color(0xFFF44336),
+        confirmButtonColor = Color(0xFFF44336),
+        isVisible = showLogoutConfirmation,
+        onConfirm = {
+            showLogoutConfirmation = false
+            // Logout menggunakan AuthManager
+            AuthManager.logout(context) {
+                Toast.makeText(context, "Berhasil keluar", Toast.LENGTH_SHORT).show()
+                navController.navigate("login") {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+        },
+        onDismiss = {
+            showLogoutConfirmation = false
+        }
+    )
+
     Scaffold(
         bottomBar = { MyNavbarBar(navController = navController, username = displayUsername) },
         containerColor = Color(0xFFF4F2F2)
     ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 20.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+        com.example.nasabahcompose.ui.components.RefreshableScreen(
+            onRefresh = {
+                // Refresh data jika diperlukan (untuk saat ini tidak ada data yang perlu di-refresh)
+                // Tapi token tetap akan di-refresh otomatis oleh RefreshableScreen
+            }
         ) {
-            // Header konsisten
-            CommonScreenHeader(
-                title = "Profil",
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Card Profil
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                elevation = CardDefaults.cardElevation(2.dp),
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp)
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(horizontal = 20.dp)
+                    .verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                // Header konsisten
+                CommonScreenHeader(
+                    title = "Profil",
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                // Card Profil
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(bottom = 24.dp)
                 ) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFE0E0E0)),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_user),
-                                contentDescription = "User",
-                                tint = Color(0xFF666666),
-                                modifier = Modifier.size(28.dp)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE0E0E0)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_user),
+                                    contentDescription = "User",
+                                    tint = Color(0xFF666666),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(16.dp))
+
+                            Column {
+                                Text(
+                                    text = displayUsername,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 16.sp,
+                                    color = Color.Black
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
                         }
 
-                        Spacer(modifier = Modifier.width(16.dp))
-
-                        Column {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFE8F0FE),
+                            shadowElevation = 0.dp
+                        ) {
                             Text(
-                                text = displayUsername,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 16.sp,
-                                color = Color.Black
+                                text = if (userRole == "admin") "Admin" else "Nasabah",
+                                color = Color(0xFF1A4AC3),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
                         }
                     }
-
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFE8F0FE),
-                        shadowElevation = 0.dp
-                    ) {
-                        Text(
-                            text = if (userRole == "admin") "Admin" else "Nasabah",
-                            color = Color(0xFF1A4AC3),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                        )
-                    }
                 }
+
+                Text(
+                    text = "Pengaturan Tambahan",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.Black,
+                    modifier = Modifier
+                        .align(Alignment.Start)
+                        .padding(bottom = 12.dp)
+                )
+
+                SettingItem(
+                    icon = R.drawable.ic_policy,
+                    title = "Kebijakan Privasi",
+                    onClick = {
+                        // ✅ Tampilkan loading saat navigasi ke Kebijakan Privasi
+                        scope.launch {
+                            isNavigating = true
+                            delay(100) // Delay agar loading sempat muncul
+                            delay(300) // Delay untuk UX
+                            isNavigating = false
+                            navController.navigate("policy")
+                        }
+                    }
+                )
+
+                SettingItem(
+                    icon = R.drawable.ic_out,
+                    title = "Keluar",
+                    onClick = {
+                        // ✅ Tampilkan confirmation dialog
+                        showLogoutConfirmation = true
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
             }
-
-            Text(
-                text = "Pengaturan Tambahan",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.Black,
-                modifier = Modifier
-                    .align(Alignment.Start)
-                    .padding(bottom = 12.dp)
-            )
-
-            SettingItem(
-                icon = R.drawable.ic_policy,
-                title = "Kebijakan Privasi",
-                onClick = {
-                    navController.navigate("policy")
-                }
-            )
-
-            SettingItem(
-                icon = R.drawable.ic_out,
-                title = "Keluar",
-                onClick = {
-                    // Logout menggunakan AuthManager
-                    AuthManager.logout(context) {
-                        Toast.makeText(context, "Berhasil keluar", Toast.LENGTH_SHORT).show()
-                        navController.navigate("login") {
-                            popUpTo(0) { inclusive = true }
-                        }
-                    }
-                }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
